@@ -1,0 +1,146 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+local function getParent()
+	local ok, core = pcall(function() return CoreGui end)
+	if ok and core then
+		local testOk = pcall(function()
+			local f = Instance.new("Folder")
+			f.Parent = core
+			f:Destroy()
+		end)
+		if testOk then return core end
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function makeDraggable(dragObj, moveObj)
+	local dragging = false
+	local dragStart = Vector2.zero
+	local startPos = moveObj.Position
+
+	dragObj.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = moveObj.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			moveObj.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+local parentGui = getParent()
+local old = parentGui:FindFirstChild("SimplePurpleExecutor")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SimplePurpleExecutor"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = parentGui
+
+local win = Instance.new("Frame")
+win.Size = UDim2.new(0, 660, 0, 380)
+win.Position = UDim2.new(0.5, -330, 0.5, -190)
+win.BackgroundColor3 = Color3.fromRGB(28, 18, 46)
+win.BorderSizePixel = 0
+win.Parent = gui
+
+local winCorner = Instance.new("UICorner")
+winCorner.CornerRadius = UDim.new(0, 18)
+winCorner.Parent = win
+
+local grad = Instance.new("UIGradient")
+grad.Color = ColorSequence.new(Color3.fromRGB(48, 28, 78), Color3.fromRGB(18, 12, 30))
+grad.Rotation = 135
+grad.Parent = win
+
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 56)
+top.BackgroundTransparency = 1
+top.Parent = win
+makeDraggable(top, win)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0.6, 0, 1, 0)
+title.Position = UDim2.new(0, 20, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Untitled1.lua"
+title.TextColor3 = Color3.fromRGB(245, 242, 255)
+title.TextSize = 20
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = top
+
+local runBtn = Instance.new("TextButton")
+runBtn.Size = UDim2.new(0, 100, 0, 38)
+runBtn.Position = UDim2.new(1, -118, 0, 9)
+runBtn.BackgroundColor3 = Color3.fromRGB(145, 76, 235)
+runBtn.Text = "> Run"
+runBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+runBtn.TextSize = 15
+runBtn.Font = Enum.Font.GothamBold
+runBtn.Parent = top
+
+local runCorner = Instance.new("UICorner")
+runCorner.CornerRadius = UDim.new(0, 12)
+runCorner.Parent = runBtn
+
+local editorBox = Instance.new("TextBox")
+editorBox.Size = UDim2.new(1, -40, 1, -80)
+editorBox.Position = UDim2.new(0, 20, 0, 64)
+editorBox.BackgroundColor3 = Color3.fromRGB(22, 15, 36)
+editorBox.Text = [[print("Hello from Run")]]
+editorBox.PlaceholderText = "Paste script here..."
+editorBox.TextColor3 = Color3.fromRGB(245, 242, 255)
+editorBox.PlaceholderColor3 = Color3.fromRGB(150, 136, 180)
+editorBox.TextSize = 14
+editorBox.Font = Enum.Font.Code
+editorBox.MultiLine = true
+editorBox.ClearTextOnFocus = false
+editorBox.TextXAlignment = Enum.TextXAlignment.Left
+editorBox.TextYAlignment = Enum.TextYAlignment.Top
+editorBox.Parent = win
+
+local boxCorner = Instance.new("UICorner")
+boxCorner.CornerRadius = UDim.new(0, 14)
+boxCorner.Parent = editorBox
+
+runBtn.MouseButton1Click:Connect(function()
+	local code = editorBox.Text
+	if code and code ~= "" then
+		local fn = loadstring or load
+		if fn then
+			local compiled, err = fn(code)
+			if compiled then
+				task.spawn(function()
+					local ok, runErr = pcall(compiled)
+					if not ok then
+						warn(runErr)
+					end
+				end)
+			else
+				warn(err)
+			end
+		end
+	end
+end)
