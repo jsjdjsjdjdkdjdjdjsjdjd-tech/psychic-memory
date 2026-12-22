@@ -1,0 +1,1140 @@
+-- LuaVault Roblox Workspace (v4 - Adjusted Frame, Authentic Controls, Search Bar, Blur & Polish)
+-- Built from index.html + reference screenshots for Roblox Luau environments
+
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+local THEME = {
+	Bg = Color3.fromRGB(22, 17, 29),
+	Panel = Color3.fromRGB(32, 25, 42),
+	Panel2 = Color3.fromRGB(43, 33, 56),
+	Line = Color3.fromRGB(88, 70, 110),
+	Muted = Color3.fromRGB(154, 138, 174),
+	Text = Color3.fromRGB(246, 240, 255),
+	Violet = Color3.fromRGB(184, 103, 255),
+	Hot = Color3.fromRGB(214, 140, 255),
+	Green = Color3.fromRGB(145, 230, 187),
+	Red = Color3.fromRGB(255, 154, 169),
+	Gold = Color3.fromRGB(255, 214, 102),
+}
+
+local function getParentContainer()
+	local ok, core = pcall(function()
+		return CoreGui
+	end)
+	if ok and core then
+		local canUse = pcall(function()
+			local probe = Instance.new("Folder")
+			probe.Parent = core
+			probe:Destroy()
+		end)
+		if canUse then
+			return core
+		end
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function round(inst, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = inst
+	return c
+end
+
+local function stroke(inst, color, thickness, transparency)
+	local s = Instance.new("UIStroke")
+	s.Color = color or THEME.Line
+	s.Thickness = thickness or 1
+	s.Transparency = transparency or 0.45
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	return s
+end
+
+local function pad(inst, t, r, b, l)
+	local p = Instance.new("UIPadding")
+	p.PaddingTop = UDim.new(0, t or 0)
+	p.PaddingRight = UDim.new(0, r or 0)
+	p.PaddingBottom = UDim.new(0, b or 0)
+	p.PaddingLeft = UDim.new(0, l or 0)
+	p.Parent = inst
+	return p
+end
+
+local function makeDraggable(dragHandle, targetFrame)
+	local dragging = false
+	local activeInput = nil
+	local dragOrigin = Vector2.zero
+	local startPos = targetFrame.Position
+
+	dragHandle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			activeInput = input
+			dragOrigin = input.Position
+			startPos = targetFrame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	dragHandle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			if dragging then
+				activeInput = input
+			end
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == activeInput then
+			local delta = input.Position - dragOrigin
+			targetFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+-- Real Luau executor for Roblox environment
+local function runLuauCode(source)
+	if type(source) ~= "string" or source:match("^%s*$") then
+		return false, "Editor is empty. Write or paste Luau code first."
+	end
+
+	local compileFn = loadstring or load
+	if type(compileFn) ~= "function" then
+		return false, "loadstring/load is not available in this environment."
+	end
+
+	local compiled, compileErr = compileFn(source)
+	if type(compiled) ~= "function" then
+		return false, "Compile Error:\n" .. tostring(compileErr or "Unknown error")
+	end
+
+	local logs = {}
+	local env = getfenv and getfenv(compiled) or nil
+	if type(env) == "table" then
+		local prevPrint = env.print
+		env.print = function(...)
+			local n = select("#", ...)
+			local parts = table.create(n)
+			for i = 1, n do
+				parts[i] = tostring(select(i, ...))
+			end
+			table.insert(logs, table.concat(parts, "\t"))
+			if type(prevPrint) == "function" then
+				prevPrint(...)
+			end
+		end
+	end
+
+	local ok, runtimeErr = pcall(compiled)
+	if not ok then
+		return false, "Runtime Error:\n" .. tostring(runtimeErr or "Unknown error")
+	end
+
+	if #logs > 0 then
+		return true, table.concat(logs, "\n")
+	end
+	return true, "Executed successfully (no print output)."
+end
+
+-- Cleanup old GUI & blur if re-executed
+local guiRoot = getParentContainer()
+local oldGui = guiRoot:FindFirstChild("LuaVault_Roblox_v4")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local oldBlur = Lighting:FindFirstChild("LuaVault_BlurEffect")
+if oldBlur then
+	oldBlur:Destroy()
+end
+
+-- Blur effect while workspace is visible
+local blurEffect = Instance.new("BlurEffect")
+blurEffect.Name = "LuaVault_BlurEffect"
+blurEffect.Size = 14
+blurEffect.Enabled = true
+blurEffect.Parent = Lighting
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "LuaVault_Roblox_v4"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = guiRoot
+
+-- Reopen button when hidden
+local reopenBtn = Instance.new("TextButton")
+reopenBtn.Name = "ReopenBtn"
+reopenBtn.Size = UDim2.new(0, 112, 0, 34)
+reopenBtn.Position = UDim2.new(0, 14, 0.5, -17)
+reopenBtn.BackgroundColor3 = THEME.Panel2
+reopenBtn.Text = "◕ LuaVault"
+reopenBtn.TextColor3 = THEME.Text
+reopenBtn.TextSize = 13
+reopenBtn.Font = Enum.Font.GothamBold
+reopenBtn.Visible = false
+reopenBtn.Parent = screenGui
+round(reopenBtn, 17)
+stroke(reopenBtn, THEME.Violet, 1.2, 0.2)
+makeDraggable(reopenBtn, reopenBtn)
+
+-- Slightly compact main frame so it fits cleanly inside Roblox viewport
+local app = Instance.new("Frame")
+app.Name = "App"
+app.Size = UDim2.new(0.78, 0, 0.74, 0)
+app.Position = UDim2.new(0.11, 0, 0.13, 0)
+app.BackgroundColor3 = THEME.Bg
+app.BackgroundTransparency = 0.06
+app.BorderSizePixel = 0
+app.ClipsDescendants = true
+app.Parent = screenGui
+round(app, 20)
+stroke(app, THEME.Line, 1.1, 0.45)
+
+local sizeConstraint = Instance.new("UISizeConstraint")
+sizeConstraint.MinSize = Vector2.new(540, 320)
+sizeConstraint.MaxSize = Vector2.new(980, 560)
+sizeConstraint.Parent = app
+
+local bgGrad = Instance.new("UIGradient")
+bgGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(58, 28, 84)),
+	ColorSequenceKeypoint.new(0.55, THEME.Bg),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(44, 20, 68)),
+})
+bgGrad.Rotation = 135
+bgGrad.Parent = app
+
+-- Top Header (Brand + Title + Console/Rules/Run)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, -82, 0, 62)
+header.Position = UDim2.new(0, 74, 0, 8)
+header.BackgroundTransparency = 1
+header.Parent = app
+makeDraggable(header, app)
+
+local ghostBadge = Instance.new("Frame")
+ghostBadge.Size = UDim2.new(0, 42, 0, 42)
+ghostBadge.Position = UDim2.new(0, 2, 0, 10)
+ghostBadge.BackgroundColor3 = THEME.Violet
+ghostBadge.Parent = header
+round(ghostBadge, 21)
+
+local ghostGrad = Instance.new("UIGradient")
+ghostGrad.Color = ColorSequence.new(THEME.Hot, Color3.fromRGB(100, 43, 154))
+ghostGrad.Rotation = 145
+ghostGrad.Parent = ghostBadge
+
+local ghostIcon = Instance.new("TextLabel")
+ghostIcon.Size = UDim2.new(1, 0, 1, 0)
+ghostIcon.BackgroundTransparency = 1
+ghostIcon.Text = "◕"
+ghostIcon.TextColor3 = THEME.Text
+ghostIcon.TextSize = 20
+ghostIcon.Font = Enum.Font.GothamBold
+ghostIcon.Parent = ghostBadge
+
+local brandH1 = Instance.new("TextLabel")
+brandH1.Size = UDim2.new(0.55, 0, 0, 24)
+brandH1.Position = UDim2.new(0, 54, 0, 9)
+brandH1.BackgroundTransparency = 1
+brandH1.Text = "Untitled1.lua"
+brandH1.TextColor3 = THEME.Text
+brandH1.TextSize = 19
+brandH1.Font = Enum.Font.GothamBold
+brandH1.TextXAlignment = Enum.TextXAlignment.Left
+brandH1.Parent = header
+
+local brandSub = Instance.new("TextLabel")
+brandSub.Size = UDim2.new(0.55, 0, 0, 18)
+brandSub.Position = UDim2.new(0, 55, 0, 34)
+brandSub.BackgroundTransparency = 1
+brandSub.Text = "A lua File."
+brandSub.TextColor3 = THEME.Muted
+brandSub.TextSize = 13
+brandSub.Font = Enum.Font.Gotham
+brandSub.TextXAlignment = Enum.TextXAlignment.Left
+brandSub.Parent = header
+
+-- Authentic top-right buttons matching index.html (⌘, ♧, ▷ Run)
+local runBtn = Instance.new("TextButton")
+runBtn.Name = "RunBtn"
+runBtn.Size = UDim2.new(0, 94, 0, 36)
+runBtn.Position = UDim2.new(1, -96, 0, 13)
+runBtn.BackgroundColor3 = THEME.Panel2
+runBtn.Text = "▷ Run"
+runBtn.TextColor3 = THEME.Text
+runBtn.TextSize = 13
+runBtn.Font = Enum.Font.GothamBold
+runBtn.Parent = header
+round(runBtn, 18)
+stroke(runBtn, THEME.Line, 1, 0.35)
+
+local rulesBtn = Instance.new("TextButton")
+rulesBtn.Name = "RulesBtn"
+rulesBtn.Size = UDim2.new(0, 36, 0, 36)
+rulesBtn.Position = UDim2.new(1, -138, 0, 13)
+rulesBtn.BackgroundColor3 = THEME.Panel
+rulesBtn.Text = "♧"
+rulesBtn.TextColor3 = THEME.Text
+rulesBtn.TextSize = 14
+rulesBtn.Font = Enum.Font.GothamBold
+rulesBtn.Parent = header
+round(rulesBtn, 18)
+stroke(rulesBtn, THEME.Line, 1, 0.45)
+
+local consoleBtn = Instance.new("TextButton")
+consoleBtn.Name = "ConsoleBtn"
+consoleBtn.Size = UDim2.new(0, 36, 0, 36)
+consoleBtn.Position = UDim2.new(1, -180, 0, 13)
+consoleBtn.BackgroundColor3 = THEME.Panel
+consoleBtn.Text = "⌘"
+consoleBtn.TextColor3 = THEME.Text
+consoleBtn.TextSize = 14
+consoleBtn.Font = Enum.Font.GothamBold
+consoleBtn.Parent = header
+round(consoleBtn, 18)
+stroke(consoleBtn, THEME.Line, 1, 0.45)
+
+-- Left Navigation Rail (⌂, ‹›, ☆, ↪)
+local rail = Instance.new("Frame")
+rail.Name = "Rail"
+rail.Size = UDim2.new(0, 56, 1, -20)
+rail.Position = UDim2.new(0, 10, 0, 10)
+rail.BackgroundTransparency = 1
+rail.Parent = app
+
+local navBox = Instance.new("Frame")
+navBox.Size = UDim2.new(0, 42, 0, 132)
+navBox.Position = UDim2.new(0.5, -21, 0.5, -66)
+navBox.BackgroundColor3 = THEME.Panel
+navBox.BackgroundTransparency = 0.45
+navBox.Parent = rail
+round(navBox, 21)
+stroke(navBox, THEME.Line, 1, 0.5)
+
+local function makeRailBtn(label, yPos, isActive)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, 32, 0, 32)
+	b.Position = UDim2.new(0.5, -16, 0, yPos)
+	b.BackgroundColor3 = isActive and THEME.Violet or THEME.Panel
+	b.BackgroundTransparency = isActive and 0.12 or 0.45
+	b.Text = label
+	b.TextColor3 = isActive and THEME.Text or THEME.Muted
+	b.TextSize = 14
+	b.Font = Enum.Font.GothamBold
+	b.Parent = navBox
+	round(b, 16)
+	return b
+end
+
+local homeNav = makeRailBtn("⌂", 6, false)
+local editorNav = makeRailBtn("‹›", 50, true)
+local searchNav = makeRailBtn("☆", 94, false)
+
+local exitNav = Instance.new("TextButton")
+exitNav.Size = UDim2.new(0, 36, 0, 36)
+exitNav.Position = UDim2.new(0.5, -18, 1, -40)
+exitNav.BackgroundColor3 = THEME.Panel
+exitNav.BackgroundTransparency = 0.45
+exitNav.Text = "↪"
+exitNav.TextColor3 = THEME.Muted
+exitNav.TextSize = 14
+exitNav.Font = Enum.Font.GothamBold
+exitNav.Parent = rail
+round(exitNav, 18)
+stroke(exitNav, THEME.Line, 1, 0.5)
+
+-- Files Sidebar (matching index.html: Files + LOCAL + file list + + New file + ▧)
+local filesAside = Instance.new("Frame")
+filesAside.Name = "FilesSidebar"
+filesAside.Size = UDim2.new(0.26, 0, 1, -104)
+filesAside.Position = UDim2.new(0, 74, 0, 74)
+filesAside.BackgroundColor3 = THEME.Panel
+filesAside.BackgroundTransparency = 0.25
+filesAside.Parent = app
+round(filesAside, 16)
+stroke(filesAside, THEME.Line, 1, 0.45)
+
+local filesTitle = Instance.new("TextLabel")
+filesTitle.Size = UDim2.new(0.6, 0, 0, 30)
+filesTitle.Position = UDim2.new(0, 12, 0, 6)
+filesTitle.BackgroundTransparency = 1
+filesTitle.Text = "Files"
+filesTitle.TextColor3 = THEME.Text
+filesTitle.TextSize = 15
+filesTitle.Font = Enum.Font.GothamBold
+filesTitle.TextXAlignment = Enum.TextXAlignment.Left
+filesTitle.Parent = filesAside
+
+local localPill = Instance.new("TextLabel")
+localPill.Size = UDim2.new(0, 50, 0, 20)
+localPill.Position = UDim2.new(1, -60, 0, 11)
+localPill.BackgroundColor3 = THEME.Panel2
+localPill.Text = "LOCAL"
+localPill.TextColor3 = THEME.Hot
+localPill.TextSize = 10
+localPill.Font = Enum.Font.GothamBold
+localPill.Parent = filesAside
+round(localPill, 10)
+
+local fileScroll = Instance.new("ScrollingFrame")
+fileScroll.Size = UDim2.new(1, -14, 1, -86)
+fileScroll.Position = UDim2.new(0, 7, 0, 40)
+fileScroll.BackgroundTransparency = 1
+fileScroll.BorderSizePixel = 0
+fileScroll.ScrollBarThickness = 3
+fileScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+fileScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+fileScroll.Parent = filesAside
+
+local fileListLayout = Instance.new("UIListLayout")
+fileListLayout.Padding = UDim.new(0, 6)
+fileListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+fileListLayout.Parent = fileScroll
+
+local newFileBtn = Instance.new("TextButton")
+newFileBtn.Name = "NewFileBtn"
+newFileBtn.Size = UDim2.new(1, -54, 0, 34)
+newFileBtn.Position = UDim2.new(0, 8, 1, -42)
+newFileBtn.BackgroundColor3 = THEME.Violet
+newFileBtn.Text = "+ New file"
+newFileBtn.TextColor3 = THEME.Text
+newFileBtn.TextSize = 12
+newFileBtn.Font = Enum.Font.GothamBold
+newFileBtn.Parent = filesAside
+round(newFileBtn, 17)
+
+local newFileIconBtn = Instance.new("TextButton")
+newFileIconBtn.Name = "NewFileIconBtn"
+newFileIconBtn.Size = UDim2.new(0, 34, 0, 34)
+newFileIconBtn.Position = UDim2.new(1, -42, 1, -42)
+newFileIconBtn.BackgroundColor3 = THEME.Panel2
+newFileIconBtn.Text = "▧"
+newFileIconBtn.TextColor3 = THEME.Text
+newFileIconBtn.TextSize = 13
+newFileIconBtn.Font = Enum.Font.GothamBold
+newFileIconBtn.Parent = filesAside
+round(newFileIconBtn, 17)
+stroke(newFileIconBtn, THEME.Line, 1, 0.45)
+
+-- Main Workspace Section
+local workspaceFrame = Instance.new("Frame")
+workspaceFrame.Name = "Workspace"
+workspaceFrame.Size = UDim2.new(0.72, -16, 1, -104)
+workspaceFrame.Position = UDim2.new(0.26, 82, 0, 74)
+workspaceFrame.BackgroundColor3 = THEME.Panel
+workspaceFrame.BackgroundTransparency = 0.25
+workspaceFrame.Parent = app
+round(workspaceFrame, 16)
+stroke(workspaceFrame, THEME.Line, 1, 0.45)
+
+-- Editor Header & Code Box
+local editorHead = Instance.new("Frame")
+editorHead.Size = UDim2.new(1, -14, 0, 34)
+editorHead.Position = UDim2.new(0, 7, 0, 7)
+editorHead.BackgroundColor3 = THEME.Panel2
+editorHead.BackgroundTransparency = 0.35
+editorHead.Parent = workspaceFrame
+round(editorHead, 11)
+
+local tabNameLbl = Instance.new("TextLabel")
+tabNameLbl.Size = UDim2.new(0.65, 0, 1, 0)
+tabNameLbl.Position = UDim2.new(0, 10, 0, 0)
+tabNameLbl.BackgroundTransparency = 1
+tabNameLbl.Text = "Untitled1.lua　♧　•••"
+tabNameLbl.TextColor3 = THEME.Text
+tabNameLbl.TextSize = 12
+tabNameLbl.Font = Enum.Font.GothamMedium
+tabNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+tabNameLbl.Parent = editorHead
+
+local saveBtn = Instance.new("TextButton")
+saveBtn.Name = "SaveBtn"
+saveBtn.Size = UDim2.new(0, 62, 0, 24)
+saveBtn.Position = UDim2.new(1, -68, 0.5, -12)
+saveBtn.BackgroundColor3 = THEME.Panel
+saveBtn.Text = "Save"
+saveBtn.TextColor3 = THEME.Text
+saveBtn.TextSize = 12
+saveBtn.Font = Enum.Font.GothamBold
+saveBtn.Parent = editorHead
+round(saveBtn, 12)
+stroke(saveBtn, THEME.Line, 1, 0.45)
+
+local codeArea = Instance.new("ScrollingFrame")
+codeArea.Name = "CodeArea"
+codeArea.Size = UDim2.new(1, -14, 1, -76)
+codeArea.Position = UDim2.new(0, 7, 0, 46)
+codeArea.BackgroundColor3 = THEME.Bg
+codeArea.BackgroundTransparency = 0.3
+codeArea.BorderSizePixel = 0
+codeArea.ScrollBarThickness = 4
+codeArea.CanvasSize = UDim2.new(0, 0, 0, 0)
+codeArea.AutomaticCanvasSize = Enum.AutomaticSize.XY
+codeArea.Parent = workspaceFrame
+round(codeArea, 12)
+
+local lineNumbersLbl = Instance.new("TextLabel")
+lineNumbersLbl.Size = UDim2.new(0, 32, 1, 0)
+lineNumbersLbl.Position = UDim2.new(0, 4, 0, 8)
+lineNumbersLbl.BackgroundTransparency = 1
+lineNumbersLbl.Text = "1"
+lineNumbersLbl.TextColor3 = THEME.Muted
+lineNumbersLbl.TextSize = 13
+lineNumbersLbl.Font = Enum.Font.Code
+lineNumbersLbl.TextXAlignment = Enum.TextXAlignment.Right
+lineNumbersLbl.TextYAlignment = Enum.TextYAlignment.Top
+lineNumbersLbl.Parent = codeArea
+
+local codeInput = Instance.new("TextBox")
+codeInput.Name = "CodeInput"
+codeInput.Size = UDim2.new(1, -46, 1, 0)
+codeInput.Position = UDim2.new(0, 42, 0, 8)
+codeInput.BackgroundTransparency = 1
+codeInput.Text = ""
+codeInput.PlaceholderText = "-- Write or paste Roblox Luau code here..."
+codeInput.TextColor3 = THEME.Text
+codeInput.PlaceholderColor3 = THEME.Muted
+codeInput.TextSize = 13
+codeInput.Font = Enum.Font.Code
+codeInput.MultiLine = true
+codeInput.ClearTextOnFocus = false
+codeInput.TextWrapped = false
+codeInput.TextXAlignment = Enum.TextXAlignment.Left
+codeInput.TextYAlignment = Enum.TextYAlignment.Top
+codeInput.Parent = codeArea
+
+-- Search View matching index.html search bar & layout
+local searchView = Instance.new("Frame")
+searchView.Name = "SearchView"
+searchView.Size = UDim2.new(1, -14, 1, -40)
+searchView.Position = UDim2.new(0, 7, 0, 7)
+searchView.BackgroundTransparency = 1
+searchView.Visible = false
+searchView.Parent = workspaceFrame
+
+local searchTitle = Instance.new("TextLabel")
+searchTitle.Size = UDim2.new(1, 0, 0, 24)
+searchTitle.BackgroundTransparency = 1
+searchTitle.Text = "Search ScriptBlox"
+searchTitle.TextColor3 = THEME.Text
+searchTitle.TextSize = 17
+searchTitle.Font = Enum.Font.GothamBold
+searchTitle.TextXAlignment = Enum.TextXAlignment.Left
+searchTitle.Parent = searchView
+
+-- Search bar styled like index.html (<form class="search-form"><input><button>Search ↗</button></form>)
+local searchQueryBox = Instance.new("TextBox")
+searchQueryBox.Size = UDim2.new(1, -104, 0, 36)
+searchQueryBox.Position = UDim2.new(0, 0, 0, 28)
+searchQueryBox.BackgroundColor3 = THEME.Panel2
+searchQueryBox.Text = ""
+searchQueryBox.PlaceholderText = "Search scripts or games…"
+searchQueryBox.TextColor3 = THEME.Text
+searchQueryBox.PlaceholderColor3 = THEME.Muted
+searchQueryBox.TextSize = 13
+searchQueryBox.Font = Enum.Font.Gotham
+searchQueryBox.ClearTextOnFocus = false
+searchQueryBox.TextXAlignment = Enum.TextXAlignment.Left
+searchQueryBox.Parent = searchView
+round(searchQueryBox, 18)
+stroke(searchQueryBox, THEME.Line, 1, 0.45)
+pad(searchQueryBox, 0, 12, 0, 14)
+
+local searchSubmitBtn = Instance.new("TextButton")
+searchSubmitBtn.Size = UDim2.new(0, 96, 0, 36)
+searchSubmitBtn.Position = UDim2.new(1, -96, 0, 28)
+searchSubmitBtn.BackgroundColor3 = THEME.Violet
+searchSubmitBtn.Text = "Search ↗"
+searchSubmitBtn.TextColor3 = THEME.Text
+searchSubmitBtn.TextSize = 13
+searchSubmitBtn.Font = Enum.Font.GothamBold
+searchSubmitBtn.Parent = searchView
+round(searchSubmitBtn, 18)
+
+local resultsScroll = Instance.new("ScrollingFrame")
+resultsScroll.Size = UDim2.new(1, 0, 1, -72)
+resultsScroll.Position = UDim2.new(0, 0, 0, 72)
+resultsScroll.BackgroundTransparency = 1
+resultsScroll.BorderSizePixel = 0
+resultsScroll.ScrollBarThickness = 4
+resultsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+resultsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+resultsScroll.Parent = searchView
+
+local resultsLayout = Instance.new("UIListLayout")
+resultsLayout.Padding = UDim.new(0, 8)
+resultsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+resultsLayout.Parent = resultsScroll
+
+-- Home View
+local homeView = Instance.new("Frame")
+homeView.Name = "HomeView"
+homeView.Size = UDim2.new(1, -14, 1, -40)
+homeView.Position = UDim2.new(0, 7, 0, 7)
+homeView.BackgroundTransparency = 1
+homeView.Visible = false
+homeView.Parent = workspaceFrame
+
+local homeTitle = Instance.new("TextLabel")
+homeTitle.Size = UDim2.new(1, 0, 0, 28)
+homeTitle.BackgroundTransparency = 1
+homeTitle.Text = "Your workspace, ready."
+homeTitle.TextColor3 = THEME.Text
+homeTitle.TextSize = 18
+homeTitle.Font = Enum.Font.GothamBold
+homeTitle.TextXAlignment = Enum.TextXAlignment.Left
+homeTitle.Parent = homeView
+
+local homeCard = Instance.new("Frame")
+homeCard.Size = UDim2.new(1, 0, 0, 140)
+homeCard.Position = UDim2.new(0, 0, 0, 36)
+homeCard.BackgroundColor3 = THEME.Panel2
+homeCard.BackgroundTransparency = 0.35
+homeCard.Parent = homeView
+round(homeCard, 14)
+stroke(homeCard, THEME.Line, 1, 0.45)
+
+local homeCardTitle = Instance.new("TextLabel")
+homeCardTitle.Size = UDim2.new(1, -24, 0, 24)
+homeCardTitle.Position = UDim2.new(0, 12, 0, 10)
+homeCardTitle.BackgroundTransparency = 1
+homeCardTitle.Text = "Roblox Luau Workspace"
+homeCardTitle.TextColor3 = THEME.Text
+homeCardTitle.TextSize = 15
+homeCardTitle.Font = Enum.Font.GothamBold
+homeCardTitle.TextXAlignment = Enum.TextXAlignment.Left
+homeCardTitle.Parent = homeCard
+
+local homeCardDesc = Instance.new("TextLabel")
+homeCardDesc.Size = UDim2.new(1, -24, 0, 50)
+homeCardDesc.Position = UDim2.new(0, 12, 0, 36)
+homeCardDesc.BackgroundTransparency = 1
+homeCardDesc.Text = "Edit Luau scripts, manage files, search scripts, and run code directly inside Roblox."
+homeCardDesc.TextColor3 = THEME.Muted
+homeCardDesc.TextSize = 13
+homeCardDesc.Font = Enum.Font.Gotham
+homeCardDesc.TextWrapped = true
+homeCardDesc.TextXAlignment = Enum.TextXAlignment.Left
+homeCardDesc.TextYAlignment = Enum.TextYAlignment.Top
+homeCardDesc.Parent = homeCard
+
+local openEditorBtn = Instance.new("TextButton")
+openEditorBtn.Size = UDim2.new(0, 118, 0, 34)
+openEditorBtn.Position = UDim2.new(0, 12, 0, 94)
+openEditorBtn.BackgroundColor3 = THEME.Violet
+openEditorBtn.Text = "Open editor"
+openEditorBtn.TextColor3 = THEME.Text
+openEditorBtn.TextSize = 12
+openEditorBtn.Font = Enum.Font.GothamBold
+openEditorBtn.Parent = homeCard
+round(openEditorBtn, 17)
+
+-- Bottom Status Bar
+local statusBar = Instance.new("Frame")
+statusBar.Size = UDim2.new(1, -14, 0, 22)
+statusBar.Position = UDim2.new(0, 7, 1, -26)
+statusBar.BackgroundTransparency = 1
+statusBar.Parent = workspaceFrame
+
+local statusDot = Instance.new("Frame")
+statusDot.Size = UDim2.new(0, 8, 0, 8)
+statusDot.Position = UDim2.new(0, 4, 0.5, -4)
+statusDot.BackgroundColor3 = THEME.Green
+statusDot.Parent = statusBar
+round(statusDot, 4)
+
+local statusTextLbl = Instance.new("TextLabel")
+statusTextLbl.Size = UDim2.new(0.72, 0, 1, 0)
+statusTextLbl.Position = UDim2.new(0, 18, 0, 0)
+statusTextLbl.BackgroundTransparency = 1
+statusTextLbl.Text = "Ready · Roblox workspace"
+statusTextLbl.TextColor3 = THEME.Muted
+statusTextLbl.TextSize = 12
+statusTextLbl.Font = Enum.Font.Gotham
+statusTextLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusTextLbl.Parent = statusBar
+
+local rightLangLbl = Instance.new("TextLabel")
+rightLangLbl.Size = UDim2.new(0.26, 0, 1, 0)
+rightLangLbl.Position = UDim2.new(0.74, 0, 0, 0)
+rightLangLbl.BackgroundTransparency = 1
+rightLangLbl.Text = "Luau · UTF-8"
+rightLangLbl.TextColor3 = THEME.Muted
+rightLangLbl.TextSize = 12
+rightLangLbl.Font = Enum.Font.Gotham
+rightLangLbl.TextXAlignment = Enum.TextXAlignment.Right
+rightLangLbl.Parent = statusBar
+
+-- Console / Rules Modal
+local modalOverlay = Instance.new("Frame")
+modalOverlay.Name = "ModalOverlay"
+modalOverlay.Size = UDim2.new(1, 0, 1, 0)
+modalOverlay.BackgroundColor3 = Color3.fromRGB(10, 7, 15)
+modalOverlay.BackgroundTransparency = 0.45
+modalOverlay.Visible = false
+modalOverlay.ZIndex = 20
+modalOverlay.Parent = app
+
+local modalCard = Instance.new("Frame")
+modalCard.Size = UDim2.new(0.72, 0, 0.66, 0)
+modalCard.Position = UDim2.new(0.14, 0, 0.17, 0)
+modalCard.BackgroundColor3 = THEME.Panel2
+modalCard.ZIndex = 21
+modalCard.Parent = modalOverlay
+round(modalCard, 16)
+stroke(modalCard, THEME.Violet, 1.2, 0.25)
+
+local modalTitle = Instance.new("TextLabel")
+modalTitle.Size = UDim2.new(1, -24, 0, 26)
+modalTitle.Position = UDim2.new(0, 12, 0, 10)
+modalTitle.BackgroundTransparency = 1
+modalTitle.Text = "Run output"
+modalTitle.TextColor3 = THEME.Text
+modalTitle.TextSize = 17
+modalTitle.Font = Enum.Font.GothamBold
+modalTitle.TextXAlignment = Enum.TextXAlignment.Left
+modalTitle.ZIndex = 22
+modalTitle.Parent = modalCard
+
+local modalSub = Instance.new("TextLabel")
+modalSub.Size = UDim2.new(1, -24, 0, 18)
+modalSub.Position = UDim2.new(0, 12, 0, 36)
+modalSub.BackgroundTransparency = 1
+modalSub.Text = "Roblox Luau execution output"
+modalSub.TextColor3 = THEME.Muted
+modalSub.TextSize = 12
+modalSub.Font = Enum.Font.Gotham
+modalSub.TextXAlignment = Enum.TextXAlignment.Left
+modalSub.ZIndex = 22
+modalSub.Parent = modalCard
+
+local modalBody = Instance.new("TextLabel")
+modalBody.Size = UDim2.new(1, -24, 1, -106)
+modalBody.Position = UDim2.new(0, 12, 0, 60)
+modalBody.BackgroundColor3 = THEME.Bg
+modalBody.Text = "Ready."
+modalBody.TextColor3 = THEME.Green
+modalBody.TextSize = 13
+modalBody.Font = Enum.Font.Code
+modalBody.TextWrapped = true
+modalBody.TextXAlignment = Enum.TextXAlignment.Left
+modalBody.TextYAlignment = Enum.TextYAlignment.Top
+modalBody.ZIndex = 22
+modalBody.Parent = modalCard
+round(modalBody, 12)
+pad(modalBody, 10, 10, 10, 10)
+
+local modalCloseBtn = Instance.new("TextButton")
+modalCloseBtn.Size = UDim2.new(0, 86, 0, 32)
+modalCloseBtn.Position = UDim2.new(1, -98, 1, -40)
+modalCloseBtn.BackgroundColor3 = THEME.Violet
+modalCloseBtn.Text = "Close"
+modalCloseBtn.TextColor3 = THEME.Text
+modalCloseBtn.TextSize = 12
+modalCloseBtn.Font = Enum.Font.GothamBold
+modalCloseBtn.ZIndex = 22
+modalCloseBtn.Parent = modalCard
+round(modalCloseBtn, 16)
+
+local function openModal(titleTxt, subTxt, bodyTxt, color)
+	modalTitle.Text = titleTxt
+	modalSub.Text = subTxt
+	modalBody.Text = bodyTxt
+	modalBody.TextColor3 = color or THEME.Green
+	modalOverlay.Visible = true
+end
+
+modalCloseBtn.MouseButton1Click:Connect(function()
+	modalOverlay.Visible = false
+end)
+
+-- Files State
+local files = {
+	{
+		name = "Untitled1.lua",
+		code = '-- Roblox Luau Workspace\nlocal greeting = "Hello, Luau!"\nprint(greeting)\n\nlocal total = 6 * 7\nprint("The answer is", total)\n'
+	},
+	{
+		name = "example.lua",
+		code = '-- Edit this file and click Run\nlocal player = game:GetService("Players").LocalPlayer\nprint("Player name:", player.Name)\n'
+	},
+	{
+		name = "notes.lua",
+		code = '-- Local notes\nprint("LuaVault Roblox v4 ready.")\n'
+	}
+}
+local activeIdx = 1
+local newFileCounter = 1
+local lastConsoleText = "Ready."
+local lastConsoleColor = THEME.Green
+
+local function updateLineNumbers()
+	local txt = codeInput.Text or ""
+	local count = 1
+	for _ in txt:gmatch("\n") do
+		count += 1
+	end
+	local linesArr = table.create(count)
+	for i = 1, count do
+		linesArr[i] = tostring(i)
+	end
+	lineNumbersLbl.Text = table.concat(linesArr, "\n")
+	local neededH = math.max(count * 20 + 24, codeArea.AbsoluteSize.Y)
+	local neededW = math.max(codeArea.AbsoluteSize.X, 460)
+	codeArea.CanvasSize = UDim2.new(0, neededW, 0, neededH)
+	codeInput.Size = UDim2.new(0, neededW - 48, 0, neededH - 12)
+end
+
+local function saveActiveFile(statusMsg)
+	if files[activeIdx] then
+		files[activeIdx].code = codeInput.Text
+	end
+	statusTextLbl.Text = statusMsg or ("Saved · " .. (files[activeIdx] and files[activeIdx].name or "Untitled1.lua"))
+end
+
+local function switchView(viewName)
+	local isEditor = (viewName == "editor")
+	local isSearch = (viewName == "search")
+	local isHome = (viewName == "home")
+
+	editorHead.Visible = isEditor
+	codeArea.Visible = isEditor
+	searchView.Visible = isSearch
+	homeView.Visible = isHome
+	runBtn.Visible = isEditor
+
+	local navStates = {
+		[homeNav] = isHome,
+		[editorNav] = isEditor,
+		[searchNav] = isSearch,
+	}
+	for btn, activeFlag in pairs(navStates) do
+		btn.BackgroundColor3 = activeFlag and THEME.Violet or THEME.Panel
+		btn.BackgroundTransparency = activeFlag and 0.12 or 0.45
+		btn.TextColor3 = activeFlag and THEME.Text or THEME.Muted
+	end
+
+	if isSearch then
+		statusTextLbl.Text = "Search · Local files & ScriptBlox"
+	elseif isHome then
+		statusTextLbl.Text = "Home · Roblox Luau workspace"
+	else
+		statusTextLbl.Text = "Ready · " .. (files[activeIdx] and files[activeIdx].name or "Untitled1.lua")
+	end
+end
+
+local function refreshFileList()
+	for _, child in ipairs(fileScroll:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+
+	for i, item in ipairs(files) do
+		local selected = (i == activeIdx)
+		local row = Instance.new("TextButton")
+		row.Size = UDim2.new(1, -4, 0, 34)
+		row.BackgroundColor3 = selected and THEME.Panel2 or THEME.Panel
+		row.BackgroundTransparency = selected and 0.15 or 0.65
+		row.Text = "♧  " .. item.name
+		row.TextColor3 = selected and THEME.Text or THEME.Muted
+		row.TextSize = 13
+		row.Font = selected and Enum.Font.GothamBold or Enum.Font.Gotham
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.Parent = fileScroll
+		round(row, 11)
+		pad(row, 0, 8, 0, 10)
+		if selected then
+			stroke(row, THEME.Violet, 1, 0.35)
+		end
+
+		row.MouseButton1Click:Connect(function()
+			saveActiveFile()
+			activeIdx = i
+			codeInput.Text = files[activeIdx].code
+			brandH1.Text = files[activeIdx].name
+			tabNameLbl.Text = files[activeIdx].name .. "　♧　•••"
+			updateLineNumbers()
+			refreshFileList()
+			switchView("editor")
+		end)
+	end
+end
+
+local function createNewFile()
+	saveActiveFile()
+	newFileCounter += 1
+	local name = "NewFile" .. tostring(newFileCounter) .. ".lua"
+	table.insert(files, {
+		name = name,
+		code = '-- New Luau file\nprint("Hello from ' .. name .. '")\n'
+	})
+	activeIdx = #files
+	codeInput.Text = files[activeIdx].code
+	brandH1.Text = name
+	tabNameLbl.Text = name .. "　♧　•••"
+	updateLineNumbers()
+	refreshFileList()
+	switchView("editor")
+	statusTextLbl.Text = "Created " .. name
+end
+
+local function clearSearchResults()
+	for _, child in ipairs(resultsScroll:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+end
+
+local function addSearchResultCard(titleStr, descStr, codeStr, imageAsset)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, -6, 0, 76)
+	card.BackgroundColor3 = THEME.Panel2
+	card.BackgroundTransparency = 0.25
+	card.ClipsDescendants = true
+	card.Parent = resultsScroll
+	round(card, 13)
+	stroke(card, THEME.Line, 1, 0.45)
+
+	local hasThumb = (imageAsset and tostring(imageAsset) ~= "")
+	if hasThumb then
+		local thumb = Instance.new("ImageLabel")
+		thumb.Size = UDim2.new(0, 106, 1, -12)
+		thumb.Position = UDim2.new(0, 6, 0, 6)
+		thumb.BackgroundColor3 = THEME.Bg
+		thumb.Image = tostring(imageAsset)
+		thumb.ScaleType = Enum.ScaleType.Crop
+		thumb.ZIndex = 2
+		thumb.Parent = card
+		round(thumb, 9)
+	end
+
+	local textLeft = hasThumb and 120 or 12
+
+	local tLbl = Instance.new("TextLabel")
+	tLbl.Size = UDim2.new(1, -(textLeft + 138), 0, 22)
+	tLbl.Position = UDim2.new(0, textLeft, 0, 9)
+	tLbl.BackgroundTransparency = 1
+	tLbl.Text = tostring(titleStr)
+	tLbl.TextColor3 = THEME.Text
+	tLbl.TextSize = 14
+	tLbl.Font = Enum.Font.GothamBold
+	tLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tLbl.ZIndex = 3
+	tLbl.Parent = card
+
+	local dLbl = Instance.new("TextLabel")
+	dLbl.Size = UDim2.new(1, -(textLeft + 138), 0, 32)
+	dLbl.Position = UDim2.new(0, textLeft, 0, 32)
+	dLbl.BackgroundTransparency = 1
+	dLbl.Text = tostring(descStr)
+	dLbl.TextColor3 = THEME.Muted
+	dLbl.TextSize = 12
+	dLbl.Font = Enum.Font.Gotham
+	dLbl.TextWrapped = true
+	dLbl.TextXAlignment = Enum.TextXAlignment.Left
+	dLbl.TextYAlignment = Enum.TextYAlignment.Top
+	dLbl.ZIndex = 3
+	dLbl.Parent = card
+
+	local loadBtn = Instance.new("TextButton")
+	loadBtn.Size = UDim2.new(0, 58, 0, 28)
+	loadBtn.Position = UDim2.new(1, -132, 0.5, -14)
+	loadBtn.BackgroundColor3 = THEME.Panel
+	loadBtn.Text = "Load"
+	loadBtn.TextColor3 = THEME.Text
+	loadBtn.TextSize = 12
+	loadBtn.Font = Enum.Font.GothamBold
+	loadBtn.ZIndex = 4
+	loadBtn.Parent = card
+	round(loadBtn, 14)
+	stroke(loadBtn, THEME.Line, 1, 0.45)
+
+	local runCardBtn = Instance.new("TextButton")
+	runCardBtn.Size = UDim2.new(0, 62, 0, 28)
+	runCardBtn.Position = UDim2.new(1, -68, 0.5, -14)
+	runCardBtn.BackgroundColor3 = THEME.Violet
+	runCardBtn.Text = "▷ Run"
+	runCardBtn.TextColor3 = THEME.Text
+	runCardBtn.TextSize = 12
+	runCardBtn.Font = Enum.Font.GothamBold
+	runCardBtn.ZIndex = 4
+	runCardBtn.Parent = card
+	round(runCardBtn, 14)
+
+	loadBtn.MouseButton1Click:Connect(function()
+		codeInput.Text = tostring(codeStr or "")
+		if files[activeIdx] then
+			files[activeIdx].code = codeInput.Text
+		end
+		updateLineNumbers()
+		switchView("editor")
+		statusTextLbl.Text = "Loaded: " .. tostring(titleStr)
+	end)
+
+	runCardBtn.MouseButton1Click:Connect(function()
+		codeInput.Text = tostring(codeStr or "")
+		if files[activeIdx] then
+			files[activeIdx].code = codeInput.Text
+		end
+		updateLineNumbers()
+		local ok, out = runLuauCode(codeStr)
+		lastConsoleText = out
+		lastConsoleColor = ok and THEME.Green or THEME.Red
+		openModal("Run output · " .. tostring(titleStr), "Executed in Roblox Luau", out, lastConsoleColor)
+	end)
+end
+
+local function performSearch(queryRaw)
+	local q = string.lower((queryRaw or ""):match("^%s*(.-)%s*$"))
+	clearSearchResults()
+
+	local matchedLocal = 0
+	for _, f in ipairs(files) do
+		if q == "" or string.find(string.lower(f.name), q, 1, true) or string.find(string.lower(f.code), q, 1, true) then
+			matchedLocal += 1
+			addSearchResultCard(f.name, "Local workspace file · Click Load or Run", f.code, "")
+		end
+	end
+
+	if q == "" then
+		statusTextLbl.Text = "Showing " .. tostring(matchedLocal) .. " local files (type a query and press Search)"
+		return
+	end
+
+	statusTextLbl.Text = "Searching ScriptBlox for: " .. q .. "..."
+	task.spawn(function()
+		local url = "https://scriptblox.com/api/script/search?q=" .. HttpService:UrlEncode(q) .. "&max=8"
+		local ok, raw = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if ok and type(raw) == "string" then
+			local decOk, data = pcall(function()
+				return HttpService:JSONDecode(raw)
+			end)
+			if decOk and type(data) == "table" and type(data.result) == "table" and type(data.result.scripts) == "table" then
+				for _, s in ipairs(data.result.scripts) do
+					if type(s) == "table" and s.title and s.script then
+						local imgId = ""
+						if s.image and tostring(s.image) ~= "" then
+							local numeric = tostring(s.image):match("%d+")
+							if numeric then
+								imgId = "rbxassetid://" .. numeric
+							end
+						end
+						local gameName = (type(s.game) == "table" and s.game.name) and tostring(s.game.name) or "ScriptBlox"
+						addSearchResultCard(tostring(s.title), gameName .. " · ScriptBlox", tostring(s.script), imgId)
+					end
+				end
+				statusTextLbl.Text = "Search completed for: " .. q
+				return
+			end
+		end
+		statusTextLbl.Text = "Local results shown for: " .. q .. " (ScriptBlox HTTP unavailable)"
+	end)
+end
+
+-- Event Wiring
+codeInput:GetPropertyChangedSignal("Text"):Connect(function()
+	updateLineNumbers()
+	if files[activeIdx] then
+		files[activeIdx].code = codeInput.Text
+	end
+	statusTextLbl.Text = "Editing · " .. (files[activeIdx] and files[activeIdx].name or "Untitled1.lua")
+end)
+
+saveBtn.MouseButton1Click:Connect(function()
+	saveActiveFile()
+end)
+
+newFileBtn.MouseButton1Click:Connect(createNewFile)
+newFileIconBtn.MouseButton1Click:Connect(createNewFile)
+
+runBtn.MouseButton1Click:Connect(function()
+	saveActiveFile("Running...")
+	task.spawn(function()
+		local ok, out = runLuauCode(codeInput.Text)
+		lastConsoleText = out
+		lastConsoleColor = ok and THEME.Green or THEME.Red
+		statusTextLbl.Text = ok and "Executed successfully" or "Execution error"
+		openModal("Run output", "Roblox Luau execution", lastConsoleText, lastConsoleColor)
+	end)
+end)
+
+consoleBtn.MouseButton1Click:Connect(function()
+	openModal("Run output", "Last Roblox Luau output", lastConsoleText, lastConsoleColor)
+end)
+
+rulesBtn.MouseButton1Click:Connect(function()
+	openModal(
+		"ScriptBlox Rules",
+		"Workspace reference",
+		"Follow ScriptBlox rules for uploads, credits, key systems, and safe code execution. Always review scripts before running them.",
+		THEME.Text
+	)
+end)
+
+searchSubmitBtn.MouseButton1Click:Connect(function()
+	performSearch(searchQueryBox.Text)
+end)
+
+searchQueryBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		performSearch(searchQueryBox.Text)
+	end
+end)
+
+searchQueryBox:GetPropertyChangedSignal("Text"):Connect(function()
+	if searchQueryBox.Text == "" then
+		performSearch("")
+	end
+end)
+
+homeNav.MouseButton1Click:Connect(function() switchView("home") end)
+editorNav.MouseButton1Click:Connect(function() switchView("editor") end)
+searchNav.MouseButton1Click:Connect(function()
+	switchView("search")
+	performSearch(searchQueryBox.Text)
+end)
+openEditorBtn.MouseButton1Click:Connect(function() switchView("editor") end)
+
+exitNav.MouseButton1Click:Connect(function()
+	app.Visible = false
+	blurEffect.Enabled = false
+	reopenBtn.Visible = true
+end)
+
+reopenBtn.MouseButton1Click:Connect(function()
+	app.Visible = true
+	blurEffect.Enabled = true
+	reopenBtn.Visible = false
+end)
+
+-- Boot
+codeInput.Text = files[activeIdx].code
+brandH1.Text = files[activeIdx].name
+tabNameLbl.Text = files[activeIdx].name .. "　♧　•••"
+updateLineNumbers()
+refreshFileList()
+performSearch("")
+switchView("editor")
