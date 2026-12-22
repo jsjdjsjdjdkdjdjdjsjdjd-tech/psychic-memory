@@ -1,0 +1,1364 @@
+-- LuaVault Roblox Workspace (v4 - Exact Reference Match)
+-- Exact match to reference screenshots: compact frame, smooth purple fog, original circular buttons,
+-- search bar, diagonal striped cards, files panel & syntax-highlighted editor.
+
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+local PALETTE = {
+	Bg = Color3.fromRGB(15, 11, 24),
+	BgMid = Color3.fromRGB(24, 17, 37),
+	Panel = Color3.fromRGB(37, 28, 54),
+	Panel2 = Color3.fromRGB(50, 38, 73),
+	Line = Color3.fromRGB(142, 118, 182),
+	Muted = Color3.fromRGB(152, 136, 178),
+	Text = Color3.fromRGB(248, 244, 255),
+	Violet = Color3.fromRGB(182, 110, 255),
+	Hot = Color3.fromRGB(212, 145, 255),
+	DeepViolet = Color3.fromRGB(124, 64, 224),
+	Green = Color3.fromRGB(145, 230, 187),
+	Red = Color3.fromRGB(255, 145, 165),
+	Gold = Color3.fromRGB(255, 218, 112),
+}
+
+local function getGuiParent()
+	local ok, core = pcall(function()
+		return CoreGui
+	end)
+	if ok and core then
+		local canUse = pcall(function()
+			local probe = Instance.new("Folder")
+			probe.Parent = core
+			probe:Destroy()
+		end)
+		if canUse then
+			return core
+		end
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function round(inst, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = inst
+	return c
+end
+
+local function border(inst, color, thick, transp)
+	local s = Instance.new("UIStroke")
+	s.Color = color or PALETTE.Line
+	s.Thickness = thick or 1
+	s.Transparency = transp or 0.55
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	return s
+end
+
+local function makeDraggable(handle, target)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = Vector2.zero
+	local startPos = target.Position
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = target.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			target.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+-- Execute Luau helper
+local function executeLuau(sourceCode)
+	if type(sourceCode) ~= "string" or sourceCode:match("^%s*$") then
+		return false, "(No output)"
+	end
+	local loader = loadstring or load
+	if type(loader) ~= "function" then
+		return false, "loadstring/load not available in this environment."
+	end
+	local fn, compileErr = loader(sourceCode)
+	if type(fn) ~= "function" then
+		return false, tostring(compileErr or "Compile error.")
+	end
+	local logs = {}
+	local env = getfenv and getfenv(fn) or nil
+	if env and type(env) == "table" then
+		local origPrint = env.print
+		env.print = function(...)
+			local parts = {}
+			for i = 1, select("#", ...) do
+				parts[i] = tostring(select(i, ...))
+			end
+			local line = table.concat(parts, "\t")
+			table.insert(logs, line)
+			if type(origPrint) == "function" then
+				origPrint(...)
+			end
+		end
+	end
+	local ok, runtimeErr = pcall(fn)
+	if not ok then
+		return false, tostring(runtimeErr or "Runtime error.")
+	end
+	if #logs > 0 then
+		return true, table.concat(logs, "\n")
+	end
+	return true, "(No output)"
+end
+
+local parentGui = getGuiParent()
+local prev = parentGui:FindFirstChild("LuaVault_Roblox_v2")
+if prev then
+	prev:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "LuaVault_Roblox_v2"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = parentGui
+
+-- Floating reopen button
+local reopenBtn = Instance.new("TextButton")
+reopenBtn.Name = "ReopenVault"
+reopenBtn.Size = UDim2.new(0, 108, 0, 34)
+reopenBtn.Position = UDim2.new(0, 16, 0.5, -17)
+reopenBtn.BackgroundColor3 = PALETTE.Panel2
+reopenBtn.Text = "♧ LuaVault"
+reopenBtn.TextColor3 = PALETTE.Text
+reopenBtn.TextSize = 13
+reopenBtn.Font = Enum.Font.GothamBold
+reopenBtn.Visible = false
+reopenBtn.Parent = screenGui
+round(reopenBtn, 17)
+border(reopenBtn, PALETTE.Violet, 1.2, 0.25)
+makeDraggable(reopenBtn, reopenBtn)
+
+-- =========================================================================
+-- MAIN COMPACT FRAME (Proportional to reference tablet/screen look)
+-- =========================================================================
+local app = Instance.new("Frame")
+app.Name = "App"
+app.AnchorPoint = Vector2.new(0.5, 0.5)
+app.Size = UDim2.new(0.66, 0, 0.70, 0)
+app.Position = UDim2.new(0.5, 0, 0.5, 0)
+app.BackgroundColor3 = PALETTE.Bg
+app.BorderSizePixel = 0
+app.ClipsDescendants = true
+app.Parent = screenGui
+round(app, 24)
+border(app, Color3.fromRGB(96, 74, 138), 1, 0.55)
+
+local constraint = Instance.new("UISizeConstraint")
+constraint.MinSize = Vector2.new(620, 360)
+constraint.MaxSize = Vector2.new(860, 490)
+constraint.Parent = app
+
+-- Base diagonal dark purple gradient
+local bgGrad = Instance.new("UIGradient")
+bgGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 16, 38)),
+	ColorSequenceKeypoint.new(0.45, Color3.fromRGB(15, 11, 24)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(30, 18, 48)),
+})
+bgGrad.Rotation = 135
+bgGrad.Parent = app
+
+-- =========================================================================
+-- SMOOTH PURPLE FOG / MIST (Bottom-left & Top-right glowing clouds)
+-- =========================================================================
+local fogLayer = Instance.new("Frame")
+fogLayer.Name = "FogLayer"
+fogLayer.Size = UDim2.new(1, 0, 1, 0)
+fogLayer.BackgroundTransparency = 1
+fogLayer.ClipsDescendants = true
+fogLayer.ZIndex = 0
+fogLayer.Parent = app
+
+local function createFogCluster(posScale, radiusScale, colorRGB, maxOpacity)
+	local holder = Instance.new("Frame")
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.new(posScale.X, 0, posScale.Y, 0)
+	holder.Size = UDim2.new(0, 0, 0, 0)
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = 0
+	holder.Parent = fogLayer
+
+	local rings = 14
+	for i = rings, 1, -1 do
+		local frac = i / rings
+		local ring = Instance.new("Frame")
+		ring.AnchorPoint = Vector2.new(0.5, 0.5)
+		ring.Position = UDim2.new(0.5, 0, 0.5, 0)
+		ring.Size = UDim2.new(radiusScale * frac, 0, radiusScale * frac * 1.4, 0)
+		ring.BackgroundColor3 = colorRGB
+		ring.BackgroundTransparency = maxOpacity + (1 - maxOpacity) * (frac * 0.85)
+		ring.BorderSizePixel = 0
+		ring.ZIndex = 0
+		ring.Parent = holder
+		round(ring, 999)
+	end
+end
+
+-- Bottom-left strong purple fog
+createFogCluster(Vector2.new(-0.02, 1.06), 1.15, Color3.fromRGB(145, 78, 242), 0.62)
+createFogCluster(Vector2.new(0.08, 0.96), 0.72, Color3.fromRGB(178, 112, 255), 0.72)
+createFogCluster(Vector2.new(-0.08, 0.78), 0.55, Color3.fromRGB(130, 68, 225), 0.76)
+
+-- Top-right mist
+createFogCluster(Vector2.new(0.98, -0.04), 0.95, Color3.fromRGB(116, 62, 210), 0.68)
+createFogCluster(Vector2.new(0.86, 0.08), 0.58, Color3.fromRGB(148, 88, 238), 0.76)
+
+-- Subtle top-left mist
+createFogCluster(Vector2.new(0.05, -0.08), 0.65, Color3.fromRGB(102, 54, 190), 0.75)
+
+-- =========================================================================
+-- CUTE GHOST ICON (Exact tilted white-purple ghost)
+-- =========================================================================
+local function makeGhostIcon(parent, pos, sizeVal)
+	local holder = Instance.new("Frame")
+	holder.Name = "GhostIcon"
+	holder.Size = UDim2.new(0, sizeVal or 46, 0, sizeVal or 46)
+	holder.Position = pos
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = 5
+	holder.Parent = parent
+
+	local glow = Instance.new("Frame")
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.Position = UDim2.new(0.5, 0, 0.55, 0)
+	glow.Size = UDim2.new(0, 34, 0, 34)
+	glow.BackgroundColor3 = PALETTE.Violet
+	glow.BackgroundTransparency = 0.76
+	glow.ZIndex = 1
+	glow.Parent = holder
+	round(glow, 999)
+
+	-- Tail wisp
+	local tail = Instance.new("Frame")
+	tail.AnchorPoint = Vector2.new(0.5, 0.5)
+	tail.Position = UDim2.new(0.24, 0, 0.92, 0)
+	tail.Size = UDim2.new(0, 11, 0, 7)
+	tail.BackgroundColor3 = Color3.fromRGB(170, 118, 255)
+	tail.Rotation = -38
+	tail.ZIndex = 2
+	tail.Parent = holder
+	round(tail, 5)
+
+	-- Main head/body
+	local body = Instance.new("Frame")
+	body.AnchorPoint = Vector2.new(0.5, 0.5)
+	body.Position = UDim2.new(0.54, 0, 0.46, 0)
+	body.Size = UDim2.new(0, 21, 0, 26)
+	body.BackgroundColor3 = Color3.fromRGB(255, 252, 255)
+	body.Rotation = -16
+	body.ZIndex = 3
+	body.Parent = holder
+	round(body, 11)
+
+	local gGrad = Instance.new("UIGradient")
+	gGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(244, 234, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(172, 116, 255)),
+	})
+	gGrad.Rotation = 95
+	gGrad.Parent = body
+
+	-- Dark oval eyes tilted
+	local function makeEye(xOff, yOff)
+		local eye = Instance.new("Frame")
+		eye.AnchorPoint = Vector2.new(0.5, 0.5)
+		eye.Position = UDim2.new(xOff, 0, yOff, 0)
+		eye.Size = UDim2.new(0, 4, 0, 6)
+		eye.BackgroundColor3 = Color3.fromRGB(34, 20, 58)
+		eye.Rotation = -16
+		eye.ZIndex = 4
+		eye.Parent = holder
+		round(eye, 3)
+	end
+	makeEye(0.42, 0.40)
+	makeEye(0.62, 0.40)
+
+	return holder
+end
+
+-- =========================================================================
+-- LEFT VERTICAL RAIL (Home, Code <>, Star + Bottom Exit Circle)
+-- =========================================================================
+local rail = Instance.new("Frame")
+rail.Name = "Rail"
+rail.Size = UDim2.new(0, 48, 1, -20)
+rail.Position = UDim2.new(0, 14, 0, 10)
+rail.BackgroundTransparency = 1
+rail.ZIndex = 4
+rail.Parent = app
+
+local navPill = Instance.new("Frame")
+navPill.Name = "NavPill"
+navPill.AnchorPoint = Vector2.new(0.5, 0.5)
+navPill.Position = UDim2.new(0.5, 0, 0.5, -2)
+navPill.Size = UDim2.new(0, 42, 0, 142)
+navPill.BackgroundColor3 = Color3.fromRGB(34, 25, 52)
+navPill.BackgroundTransparency = 0.38
+navPill.ZIndex = 4
+navPill.Parent = rail
+round(navPill, 21)
+border(navPill, PALETTE.Line, 1, 0.58)
+
+local navLayout = Instance.new("UIListLayout")
+navLayout.FillDirection = Enum.FillDirection.Vertical
+navLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+navLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+navLayout.Padding = UDim.new(0, 10)
+navLayout.SortOrder = Enum.SortOrder.LayoutOrder
+navLayout.Parent = navPill
+
+local function makeNavBtn(symbol, order)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 34, 0, 34)
+	btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = symbol
+	btn.TextColor3 = PALETTE.Muted
+	btn.TextSize = 17
+	btn.Font = Enum.Font.GothamBold
+	btn.LayoutOrder = order
+	btn.ZIndex = 5
+	btn.Parent = navPill
+	round(btn, 17)
+
+	-- Outer soft halo
+	local halo = Instance.new("Frame")
+	halo.Name = "Halo"
+	halo.AnchorPoint = Vector2.new(0.5, 0.5)
+	halo.Position = UDim2.new(0.5, 0, 0.5, 0)
+	halo.Size = UDim2.new(1, 10, 1, 10)
+	halo.BackgroundColor3 = PALETTE.Violet
+	halo.BackgroundTransparency = 0.55
+	halo.Visible = false
+	halo.ZIndex = 3
+	halo.Parent = btn
+	round(halo, 22)
+
+	-- Active bright purple circle
+	local activeBg = Instance.new("Frame")
+	activeBg.Name = "ActiveBg"
+	activeBg.AnchorPoint = Vector2.new(0.5, 0.5)
+	activeBg.Position = UDim2.new(0.5, 0, 0.5, 0)
+	activeBg.Size = UDim2.new(1, 2, 1, 2)
+	activeBg.BackgroundColor3 = PALETTE.Violet
+	activeBg.BackgroundTransparency = 0.02
+	activeBg.Visible = false
+	activeBg.ZIndex = 4
+	activeBg.Parent = btn
+	round(activeBg, 18)
+
+	local ag = Instance.new("UIGradient")
+	ag.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(215, 148, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(128, 64, 232)),
+	})
+	ag.Rotation = 135
+	ag.Parent = activeBg
+
+	local gl = Instance.new("UIStroke")
+	gl.Color = Color3.fromRGB(230, 180, 255)
+	gl.Thickness = 1.2
+	gl.Transparency = 0.25
+	gl.Parent = activeBg
+
+	local txt = Instance.new("TextLabel")
+	txt.Name = "Label"
+	txt.Size = UDim2.new(1, 0, 1, 0)
+	txt.BackgroundTransparency = 1
+	txt.Text = symbol
+	txt.TextColor3 = PALETTE.Muted
+	txt.TextSize = 17
+	txt.Font = Enum.Font.GothamBold
+	txt.ZIndex = 6
+	txt.Parent = btn
+
+	return btn, activeBg, halo, txt
+end
+
+local homeNav, homeBg, homeHalo, homeTxt = makeNavBtn("⌂", 1)
+local editorNav, editorBg, editorHalo, editorTxt = makeNavBtn("<>", 2)
+local searchNav, searchBg, searchHalo, searchTxt = makeNavBtn("☆", 3)
+
+-- Bottom Exit Circle Button
+local exitNav = Instance.new("TextButton")
+exitNav.AnchorPoint = Vector2.new(0.5, 1)
+exitNav.Size = UDim2.new(0, 40, 0, 40)
+exitNav.Position = UDim2.new(0.5, 0, 1, -4)
+exitNav.BackgroundColor3 = Color3.fromRGB(34, 25, 52)
+exitNav.BackgroundTransparency = 0.32
+exitNav.Text = ""
+exitNav.ZIndex = 5
+exitNav.Parent = rail
+round(exitNav, 20)
+border(exitNav, PALETTE.Line, 1, 0.55)
+
+local exitArrow = Instance.new("TextLabel")
+exitArrow.Size = UDim2.new(1, 0, 1, 0)
+exitArrow.BackgroundTransparency = 1
+exitArrow.Text = "→"
+exitArrow.TextColor3 = PALETTE.Text
+exitArrow.TextSize = 18
+exitArrow.Font = Enum.Font.GothamBold
+exitArrow.ZIndex = 6
+exitArrow.Parent = exitNav
+
+-- =========================================================================
+-- TOP HEADER AREA (Editor Header vs Browse Header)
+-- =========================================================================
+local headerArea = Instance.new("Frame")
+headerArea.Name = "HeaderArea"
+headerArea.Size = UDim2.new(1, -76, 0, 60)
+headerArea.Position = UDim2.new(0, 72, 0, 8)
+headerArea.BackgroundTransparency = 1
+headerArea.ZIndex = 4
+headerArea.Parent = app
+makeDraggable(headerArea, app)
+
+-- -------------------------------------------------------------------------
+-- 1) EDITOR HEADER (Ghost + Untitled1.lua + A lua File. + Right 3 buttons)
+-- -------------------------------------------------------------------------
+local editorHeader = Instance.new("Frame")
+editorHeader.Name = "EditorHeader"
+editorHeader.Size = UDim2.new(1, 0, 1, 0)
+editorHeader.BackgroundTransparency = 1
+editorHeader.Visible = true
+editorHeader.ZIndex = 4
+editorHeader.Parent = headerArea
+
+makeGhostIcon(editorHeader, UDim2.new(0, 2, 0, 6), 46)
+
+local edTitle = Instance.new("TextLabel")
+edTitle.Size = UDim2.new(0, 320, 0, 24)
+edTitle.Position = UDim2.new(0, 56, 0, 6)
+edTitle.BackgroundTransparency = 1
+edTitle.Text = "Untitled1.lua"
+edTitle.TextColor3 = PALETTE.Text
+edTitle.TextSize = 19
+edTitle.Font = Enum.Font.GothamBold
+edTitle.TextXAlignment = Enum.TextXAlignment.Left
+edTitle.ZIndex = 5
+edTitle.Parent = editorHeader
+
+local edSub = Instance.new("TextLabel")
+edSub.Size = UDim2.new(0, 320, 0, 16)
+edSub.Position = UDim2.new(0, 56, 0, 30)
+edSub.BackgroundTransparency = 1
+edSub.Text = "A lua File."
+edSub.TextColor3 = PALETTE.Muted
+edSub.TextSize = 12
+edSub.Font = Enum.Font.Gotham
+edSub.TextXAlignment = Enum.TextXAlignment.Left
+edSub.ZIndex = 5
+edSub.Parent = editorHeader
+
+-- Right buttons in Editor Header
+local function makeHeaderCircle(xOffset)
+	local btn = Instance.new("TextButton")
+	btn.AnchorPoint = Vector2.new(1, 0.5)
+	btn.Size = UDim2.new(0, 36, 0, 36)
+	btn.Position = UDim2.new(1, xOffset, 0.52, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(37, 28, 54)
+	btn.BackgroundTransparency = 0.35
+	btn.Text = ""
+	btn.ZIndex = 5
+	btn.Parent = editorHeader
+	round(btn, 18)
+	border(btn, PALETTE.Line, 1, 0.55)
+	return btn
+end
+
+local edRunPill = Instance.new("TextButton")
+edRunPill.AnchorPoint = Vector2.new(1, 0.5)
+edRunPill.Size = UDim2.new(0, 92, 0, 36)
+edRunPill.Position = UDim2.new(1, -2, 0.52, 0)
+edRunPill.BackgroundColor3 = Color3.fromRGB(37, 28, 54)
+edRunPill.BackgroundTransparency = 0.35
+edRunPill.Text = "▷  Run"
+edRunPill.TextColor3 = PALETTE.Text
+edRunPill.TextSize = 14
+edRunPill.Font = Enum.Font.GothamBold
+edRunPill.ZIndex = 5
+edRunPill.Parent = editorHeader
+round(edRunPill, 18)
+border(edRunPill, PALETTE.Line, 1, 0.55)
+
+local edDocBtn = makeHeaderCircle(-102)
+local edTermBtn = makeHeaderCircle(-146)
+
+-- Terminal icon inside edTermBtn
+local termBox = Instance.new("Frame")
+termBox.AnchorPoint = Vector2.new(0.5, 0.5)
+termBox.Position = UDim2.new(0.5, 0, 0.5, 0)
+termBox.Size = UDim2.new(0, 15, 0, 13)
+termBox.BackgroundTransparency = 1
+termBox.Parent = edTermBtn
+round(termBox, 3)
+border(termBox, PALETTE.Text, 1.3, 0.15)
+
+local termLbl = Instance.new("TextLabel")
+termLbl.Size = UDim2.new(1, 0, 1, 0)
+termLbl.BackgroundTransparency = 1
+termLbl.Text = ">-"
+termLbl.TextColor3 = PALETTE.Text
+termLbl.TextSize = 8
+termLbl.Font = Enum.Font.Code
+termLbl.ZIndex = 6
+termLbl.Parent = termBox
+
+-- Document + play icon inside edDocBtn
+local docBox = Instance.new("Frame")
+docBox.AnchorPoint = Vector2.new(0.5, 0.5)
+docBox.Position = UDim2.new(0.5, 0, 0.5, 0)
+docBox.Size = UDim2.new(0, 13, 0, 15)
+docBox.BackgroundTransparency = 1
+docBox.Parent = edDocBtn
+round(docBox, 3)
+border(docBox, PALETTE.Text, 1.3, 0.15)
+
+local docPlay = Instance.new("TextLabel")
+docPlay.Size = UDim2.new(1, 0, 1, 0)
+docPlay.BackgroundTransparency = 1
+docPlay.Text = "▷"
+docPlay.TextColor3 = PALETTE.Text
+docPlay.TextSize = 8
+docPlay.Font = Enum.Font.GothamBold
+docPlay.ZIndex = 6
+docPlay.Parent = docBox
+
+-- -------------------------------------------------------------------------
+-- 2) BROWSE HEADER (Ghost + Search Pill + 6 Circular Buttons)
+-- -------------------------------------------------------------------------
+local browseHeader = Instance.new("Frame")
+browseHeader.Name = "BrowseHeader"
+browseHeader.Size = UDim2.new(1, 0, 1, 0)
+browseHeader.BackgroundTransparency = 1
+browseHeader.Visible = false
+browseHeader.ZIndex = 4
+browseHeader.Parent = headerArea
+
+makeGhostIcon(browseHeader, UDim2.new(0, 2, 0, 6), 46)
+
+local searchBox = Instance.new("TextBox")
+searchBox.Name = "SearchBox"
+searchBox.Size = UDim2.new(0.56, 0, 0, 38)
+searchBox.Position = UDim2.new(0, 56, 0.52, -19)
+searchBox.BackgroundColor3 = Color3.fromRGB(37, 28, 54)
+searchBox.BackgroundTransparency = 0.35
+searchBox.Text = ""
+searchBox.PlaceholderText = "Type to search... ( ScriptBlox API )"
+searchBox.TextColor3 = PALETTE.Text
+searchBox.PlaceholderColor3 = PALETTE.Muted
+searchBox.TextSize = 13
+searchBox.Font = Enum.Font.Gotham
+searchBox.ClearTextOnFocus = false
+searchBox.TextXAlignment = Enum.TextXAlignment.Left
+searchBox.ZIndex = 5
+searchBox.Parent = browseHeader
+round(searchBox, 19)
+border(searchBox, PALETTE.Line, 1, 0.55)
+
+local searchPad = Instance.new("UIPadding")
+searchPad.PaddingLeft = UDim.new(0, 36)
+searchPad.PaddingRight = UDim.new(0, 14)
+searchPad.Parent = searchBox
+
+-- Magnifying glass icon inside search bar
+local magCircle = Instance.new("Frame")
+magCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+magCircle.Position = UDim2.new(0, 19, 0.5, -1)
+magCircle.Size = UDim2.new(0, 10, 0, 10)
+magCircle.BackgroundTransparency = 1
+magCircle.ZIndex = 6
+magCircle.Parent = searchBox
+round(magCircle, 6)
+border(magCircle, PALETTE.Muted, 1.4, 0.1)
+
+local magHandle = Instance.new("Frame")
+magHandle.AnchorPoint = Vector2.new(0.5, 0.5)
+magHandle.Position = UDim2.new(0, 24, 0.5, 5)
+magHandle.Size = UDim2.new(0, 5, 0, 1.5)
+magHandle.BackgroundColor3 = PALETTE.Muted
+magHandle.Rotation = 45
+magHandle.BorderSizePixel = 0
+magHandle.ZIndex = 6
+magHandle.Parent = searchBox
+
+-- 6 Circular buttons to the right of search box
+local function makeBrowseCircle(xOffset, isActive)
+	local btn = Instance.new("TextButton")
+	btn.AnchorPoint = Vector2.new(1, 0.5)
+	btn.Size = UDim2.new(0, 36, 0, 36)
+	btn.Position = UDim2.new(1, xOffset, 0.52, 0)
+	btn.BackgroundColor3 = isActive and PALETTE.Violet or Color3.fromRGB(37, 28, 54)
+	btn.BackgroundTransparency = isActive and 0.02 or 0.35
+	btn.Text = ""
+	btn.ZIndex = 5
+	btn.Parent = browseHeader
+	round(btn, 18)
+	border(btn, isActive and PALETTE.Hot or PALETTE.Line, 1, isActive and 0.15 or 0.55)
+
+	if isActive then
+		local halo = Instance.new("Frame")
+		halo.AnchorPoint = Vector2.new(0.5, 0.5)
+		halo.Position = UDim2.new(0.5, 0, 0.5, 0)
+		halo.Size = UDim2.new(1, 12, 1, 12)
+		halo.BackgroundColor3 = PALETTE.Violet
+		halo.BackgroundTransparency = 0.68
+		halo.ZIndex = 3
+		halo.Parent = btn
+		round(halo, 24)
+
+		local g = Instance.new("UIGradient")
+		g.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(215, 148, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(128, 64, 232)),
+		})
+		g.Rotation = 135
+		g.Parent = btn
+	end
+	return btn
+end
+
+local bFolderBtn = makeBrowseCircle(-2, false)
+local bFolderDiamondBtn = makeBrowseCircle(-44, false)
+local bFolderStarBtn = makeBrowseCircle(-86, false)
+local bStarBtn = makeBrowseCircle(-128, false)
+local bCloudBtn = makeBrowseCircle(-170, true)
+local bFilterBtn = makeBrowseCircle(-212, false)
+
+local function addCircleIcon(btn, sym, sizeTxt)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, 0, 1, 0)
+	l.BackgroundTransparency = 1
+	l.Text = sym
+	l.TextColor3 = PALETTE.Text
+	l.TextSize = sizeTxt or 15
+	l.Font = Enum.Font.GothamBold
+	l.ZIndex = 6
+	l.Parent = btn
+end
+
+addCircleIcon(bFilterBtn, "▽", 16)
+addCircleIcon(bCloudBtn, "☁", 16)
+addCircleIcon(bStarBtn, "☆", 17)
+addCircleIcon(bFolderStarBtn, "▱", 15)
+addCircleIcon(bFolderDiamondBtn, "▱", 15)
+addCircleIcon(bFolderBtn, "▱", 15)
+
+-- Small badge marks on folder icons
+local function addSmallBadge(parent, sym, xOff)
+	local b = Instance.new("TextLabel")
+	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.Size = UDim2.new(0, 12, 0, 12)
+	b.Position = UDim2.new(0.5, xOff, 0.58, 2)
+	b.BackgroundTransparency = 1
+	b.Text = sym
+	b.TextColor3 = PALETTE.Text
+	b.TextSize = 8
+	b.Font = Enum.Font.GothamBold
+	b.ZIndex = 7
+	b.Parent = parent
+end
+addSmallBadge(bFolderStarBtn, "☆", 2)
+addSmallBadge(bFolderDiamondBtn, "◇", 2)
+addSmallBadge(bFolderBtn, "", 0)
+
+-- =========================================================================
+-- MAIN CONTENT BODY
+-- =========================================================================
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Size = UDim2.new(1, -76, 1, -76)
+body.Position = UDim2.new(0, 72, 0, 68)
+body.BackgroundTransparency = 1
+body.ZIndex = 4
+body.Parent = app
+
+-- =========================================================================
+-- VIEW 1: EDITOR VIEW (Matches Reference Image 1)
+-- =========================================================================
+local editorView = Instance.new("Frame")
+editorView.Name = "EditorView"
+editorView.Size = UDim2.new(1, 0, 1, 0)
+editorView.BackgroundTransparency = 1
+editorView.Visible = true
+editorView.Parent = body
+
+-- Left Files Panel
+local filesPanel = Instance.new("Frame")
+filesPanel.Name = "FilesPanel"
+filesPanel.Size = UDim2.new(0, 216, 1, 0)
+filesPanel.BackgroundColor3 = Color3.fromRGB(35, 26, 52)
+filesPanel.BackgroundTransparency = 0.35
+filesPanel.Parent = editorView
+round(filesPanel, 18)
+border(filesPanel, PALETTE.Line, 1, 0.58)
+
+local fileList = Instance.new("ScrollingFrame")
+fileList.Size = UDim2.new(1, -16, 1, -64)
+fileList.Position = UDim2.new(0, 8, 0, 10)
+fileList.BackgroundTransparency = 1
+fileList.BorderSizePixel = 0
+fileList.ScrollBarThickness = 2
+fileList.CanvasSize = UDim2.new(0, 0, 0, 0)
+fileList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+fileList.Parent = filesPanel
+
+local fileLayout = Instance.new("UIListLayout")
+fileLayout.Padding = UDim.new(0, 10)
+fileLayout.SortOrder = Enum.SortOrder.LayoutOrder
+fileLayout.Parent = fileList
+
+local function createFileRow(name, isActive, order)
+	local row = Instance.new("TextButton")
+	row.Size = UDim2.new(1, -4, 0, 38)
+	row.BackgroundColor3 = isActive and Color3.fromRGB(49, 38, 72) or Color3.fromRGB(0, 0, 0)
+	row.BackgroundTransparency = isActive and 0.12 or 1
+	row.Text = ""
+	row.LayoutOrder = order
+	row.Parent = fileList
+	round(row, 12)
+
+	if isActive then
+		border(row, PALETTE.Line, 1, 0.45)
+	end
+
+	-- Document icon
+	local icBox = Instance.new("Frame")
+	icBox.AnchorPoint = Vector2.new(0.5, 0.5)
+	icBox.Position = UDim2.new(0, 20, 0.5, 0)
+	icBox.Size = UDim2.new(0, 12, 0, 15)
+	icBox.BackgroundTransparency = 1
+	icBox.Parent = row
+	round(icBox, 2)
+	border(icBox, isActive and PALETTE.Text or PALETTE.Muted, 1.2, isActive and 0.15 or 0.35)
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -64, 1, 0)
+	lbl.Position = UDim2.new(0, 34, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = name
+	lbl.TextColor3 = isActive and PALETTE.Text or Color3.fromRGB(136, 120, 165)
+	lbl.TextSize = 13.5
+	lbl.Font = isActive and Enum.Font.GothamBold or Enum.Font.Gotham
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = row
+
+	if isActive then
+		local pin = Instance.new("TextLabel")
+		pin.Size = UDim2.new(0, 18, 1, 0)
+		pin.Position = UDim2.new(1, -42, 0, 0)
+		pin.BackgroundTransparency = 1
+		pin.Text = "❖"
+		pin.TextColor3 = PALETTE.Text
+		pin.TextSize = 11
+		pin.Parent = row
+
+		local dots = Instance.new("TextLabel")
+		dots.Size = UDim2.new(0, 18, 1, 0)
+		dots.Position = UDim2.new(1, -20, 0, 0)
+		dots.BackgroundTransparency = 1
+		dots.Text = "•••"
+		dots.TextColor3 = PALETTE.Text
+		dots.TextSize = 10
+		dots.Parent = row
+	else
+		local smallBadge = Instance.new("TextLabel")
+		smallBadge.AnchorPoint = Vector2.new(0.5, 0.5)
+		smallBadge.Position = UDim2.new(0, 24, 0.5, 3)
+		smallBadge.Size = UDim2.new(0, 8, 0, 8)
+		smallBadge.BackgroundTransparency = 1
+		smallBadge.Text = "◇"
+		smallBadge.TextColor3 = Color3.fromRGB(136, 120, 165)
+		smallBadge.TextSize = 7
+		smallBadge.Parent = row
+	end
+	return row
+end
+
+createFileRow("Untitled1.lua", true, 1)
+createFileRow("Untitled1.lua", false, 2)
+createFileRow("Untitled1.lua", false, 3)
+
+-- Bottom of Files Panel: Glowing "Files" button + 3 folder icons
+local filesBottom = Instance.new("Frame")
+filesBottom.Size = UDim2.new(1, -16, 0, 42)
+filesBottom.Position = UDim2.new(0, 8, 1, -46)
+filesBottom.BackgroundTransparency = 1
+filesBottom.Parent = filesPanel
+
+-- Soft purple glow behind Files button
+local filesGlow = Instance.new("Frame")
+filesGlow.Position = UDim2.new(0, -4, 0, 0)
+filesGlow.Size = UDim2.new(0, 96, 0, 40)
+filesGlow.BackgroundColor3 = PALETTE.Violet
+filesGlow.BackgroundTransparency = 0.62
+filesGlow.Parent = filesBottom
+round(filesGlow, 16)
+
+local filesPill = Instance.new("TextButton")
+filesPill.Size = UDim2.new(0, 88, 0, 36)
+filesPill.Position = UDim2.new(0, 0, 0, 4)
+filesPill.BackgroundColor3 = PALETTE.Violet
+filesPill.Text = "Files"
+filesPill.TextColor3 = PALETTE.Text
+filesPill.TextSize = 14.5
+filesPill.Font = Enum.Font.GothamBold
+filesPill.Parent = filesBottom
+round(filesPill, 11)
+
+local fpGrad = Instance.new("UIGradient")
+fpGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(206, 140, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(136, 72, 238)),
+})
+fpGrad.Rotation = 135
+fpGrad.Parent = filesPill
+
+local function makeSmallFolderBtn(xOff, sym)
+	local b = Instance.new("TextButton")
+	b.AnchorPoint = Vector2.new(1, 0.5)
+	b.Size = UDim2.new(0, 28, 0, 28)
+	b.Position = UDim2.new(1, xOff, 0.5, 0)
+	b.BackgroundTransparency = 1
+	b.Text = sym
+	b.TextColor3 = PALETTE.Muted
+	b.TextSize = 14
+	b.Font = Enum.Font.GothamBold
+	b.Parent = filesBottom
+	return b
+end
+
+makeSmallFolderBtn(-28, "▱")
+makeSmallFolderBtn(-58, "▱☆")
+makeSmallFolderBtn(-88, "▱+")
+
+-- Right Code Editor Panel
+local codePanel = Instance.new("Frame")
+codePanel.Name = "CodePanel"
+codePanel.Size = UDim2.new(1, -228, 1, 0)
+codePanel.Position = UDim2.new(0, 228, 0, 0)
+codePanel.BackgroundColor3 = Color3.fromRGB(35, 26, 52)
+codePanel.BackgroundTransparency = 0.38
+codePanel.Parent = editorView
+round(codePanel, 18)
+border(codePanel, PALETTE.Line, 1, 0.58)
+
+-- Line number 1
+local lineNums = Instance.new("TextLabel")
+lineNums.Size = UDim2.new(0, 26, 1, -24)
+lineNums.Position = UDim2.new(0, 6, 0, 16)
+lineNums.BackgroundTransparency = 1
+lineNums.Text = "1"
+lineNums.TextColor3 = Color3.fromRGB(134, 116, 164)
+lineNums.TextSize = 14
+lineNums.Font = Enum.Font.Code
+lineNums.TextXAlignment = Enum.TextXAlignment.Right
+lineNums.TextYAlignment = Enum.TextYAlignment.Top
+lineNums.Parent = codePanel
+
+-- Syntax-highlighted preview label (matches exact purple string color in screenshot)
+local codeHighlight = Instance.new("TextLabel")
+codeHighlight.Size = UDim2.new(1, -44, 1, -24)
+codeHighlight.Position = UDim2.new(0, 38, 0, 16)
+codeHighlight.BackgroundTransparency = 1
+codeHighlight.RichText = true
+codeHighlight.Text = ""
+codeHighlight.TextColor3 = Color3.fromRGB(232, 216, 255)
+codeHighlight.TextSize = 14
+codeHighlight.Font = Enum.Font.Code
+codeHighlight.TextXAlignment = Enum.TextXAlignment.Left
+codeHighlight.TextYAlignment = Enum.TextYAlignment.Top
+codeHighlight.TextWrapped = true
+codeHighlight.Parent = codePanel
+
+-- Interactive TextBox overlaying editor
+local codeBox = Instance.new("TextBox")
+codeBox.Size = UDim2.new(1, -44, 1, -24)
+codeBox.Position = UDim2.new(0, 38, 0, 16)
+codeBox.BackgroundTransparency = 1
+codeBox.Text = 'Loadstring(game:HttpGet("https://google.com"))()'
+codeBox.PlaceholderText = "-- Write Luau code here..."
+codeBox.TextColor3 = Color3.fromRGB(232, 216, 255)
+codeBox.PlaceholderColor3 = PALETTE.Muted
+codeBox.TextSize = 14
+codeBox.Font = Enum.Font.Code
+codeBox.MultiLine = true
+codeBox.ClearTextOnFocus = false
+codeBox.TextWrapped = true
+codeBox.TextXAlignment = Enum.TextXAlignment.Left
+codeBox.TextYAlignment = Enum.TextYAlignment.Top
+codeBox.Parent = codePanel
+
+local function escapeRich(s)
+	return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+local function updateSyntaxHighlight()
+	local raw = codeBox.Text or ""
+	local _, nlCount = string.gsub(raw, "\n", "\n")
+	local lines = {}
+	for i = 1, math.max(1, nlCount + 1) do
+		table.insert(lines, tostring(i))
+	end
+	lineNums.Text = table.concat(lines, "\n")
+
+	-- Highlight quoted strings in bright violet like reference
+	local escaped = escapeRich(raw)
+	local highlighted = string.gsub(escaped, '("[^"]*")', '<font color="#C882FF">%1</font>')
+	highlighted = string.gsub(highlighted, '(\'[^\']*\')', '<font color="#C882FF">%1</font>')
+	codeHighlight.Text = highlighted
+end
+
+codeBox.Focused:Connect(function()
+	codeHighlight.Visible = false
+	codeBox.TextColor3 = Color3.fromRGB(232, 216, 255)
+end)
+
+codeBox.FocusLost:Connect(function(enterPressed)
+	codeHighlight.Visible = true
+	updateSyntaxHighlight()
+	if enterPressed then
+		-- Run code when pressing Enter in editor if desired
+	end
+end)
+
+codeBox:GetPropertyChangedSignal("Text"):Connect(updateSyntaxHighlight)
+updateSyntaxHighlight()
+
+-- Small toast at bottom of code panel (hidden unless running)
+local consoleToast = Instance.new("TextLabel")
+consoleToast.Size = UDim2.new(1, -24, 0, 20)
+consoleToast.Position = UDim2.new(0, 12, 1, -24)
+consoleToast.BackgroundColor3 = Color3.fromRGB(20, 14, 32)
+consoleToast.BackgroundTransparency = 0.4
+consoleToast.Text = ""
+consoleToast.TextColor3 = PALETTE.Muted
+consoleToast.TextSize = 11
+consoleToast.Font = Enum.Font.Code
+consoleToast.TextXAlignment = Enum.TextXAlignment.Left
+consoleToast.Parent = codePanel
+round(consoleToast, 6)
+
+local toastPad = Instance.new("UIPadding")
+toastPad.PaddingLeft = UDim.new(0, 8)
+toastPad.Parent = consoleToast
+
+-- =========================================================================
+-- VIEW 2: BROWSE / SEARCH CARDS VIEW (Matches Reference Image 2)
+-- =========================================================================
+local browseView = Instance.new("Frame")
+browseView.Name = "BrowseView"
+browseView.Size = UDim2.new(1, 0, 1, 0)
+browseView.BackgroundTransparency = 1
+browseView.Visible = false
+browseView.Parent = body
+
+local cardsScroll = Instance.new("ScrollingFrame")
+cardsScroll.Size = UDim2.new(1, 0, 1, 0)
+cardsScroll.BackgroundTransparency = 1
+cardsScroll.BorderSizePixel = 0
+cardsScroll.ScrollBarThickness = 2
+cardsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+cardsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+cardsScroll.Parent = browseView
+
+local grid = Instance.new("UIGridLayout")
+grid.CellSize = UDim2.new(0.315, 0, 0, 114)
+grid.CellPadding = UDim2.new(0.0275, 0, 0, 14)
+grid.SortOrder = Enum.SortOrder.LayoutOrder
+grid.Parent = cardsScroll
+
+-- Diagonal stripes (\, top-left to bottom-right like reference)
+local function addStripes(card)
+	local holder = Instance.new("Frame")
+	holder.Size = UDim2.new(1, 0, 1, 0)
+	holder.BackgroundTransparency = 1
+	holder.ClipsDescendants = true
+	holder.ZIndex = 1
+	holder.Parent = card
+
+	for i = -5, 16 do
+		local bar = Instance.new("Frame")
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.Size = UDim2.new(0, 16, 2.8, 0)
+		bar.Position = UDim2.new(0, i * 30, 0.5, 0)
+		bar.Rotation = -35
+		bar.BackgroundColor3 = Color3.fromRGB(82, 64, 116)
+		bar.BackgroundTransparency = 0.15
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 1
+		bar.Parent = holder
+	end
+end
+
+local scriptsList = {
+	{
+		Title = "Blox Fruit",
+		Desc = "[🔥] Blox Fruits",
+		Image = "rbxassetid://18274491955",
+		HasImg = true,
+		Favorite = true,
+		Code = 'Loadstring(game:HttpGet("https://google.com"))()'
+	},
+	{
+		Title = "Infinite Yeild",
+		Desc = "Universal",
+		Image = "",
+		Favorite = true,
+		Code = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()'
+	},
+	{
+		Title = "Script",
+		Desc = "Description",
+		Image = "",
+		Favorite = false,
+		Code = 'print("Custom Script running...")'
+	},
+	{
+		Title = "Script",
+		Desc = "Description",
+		Image = "",
+		Favorite = false,
+		Code = 'game:GetService("Workspace").Gravity = 65'
+	},
+	{
+		Title = "Script",
+		Desc = "Description",
+		Image = "",
+		Favorite = false,
+		Code = 'local p = game:GetService("Players").LocalPlayer\nlocal h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")\nif h then h.WalkSpeed = 55 end'
+	},
+	{
+		Title = "Script",
+		Desc = "Description",
+		Image = "",
+		Favorite = false,
+		Code = 'print("Hello from LuaVault")'
+	}
+}
+
+local activeScript = scriptsList[1]
+local favOnlyFilter = false
+
+local function setToast(txt, color)
+	consoleToast.Text = tostring(txt)
+	consoleToast.TextColor3 = color or PALETTE.Muted
+end
+
+local function updateRailState(viewName)
+	local isEd = (viewName == "editor")
+	local isBr = (viewName == "browse")
+
+	editorBg.Visible = isEd
+	editorHalo.Visible = isEd
+	editorTxt.TextColor3 = isEd and PALETTE.Text or PALETTE.Muted
+	editorNav.Text = isEd and "‹›" or "<>"
+
+	searchBg.Visible = isBr
+	searchHalo.Visible = isBr
+	searchTxt.TextColor3 = isBr and PALETTE.Text or PALETTE.Muted
+	searchNav.Text = isBr and "★" or "☆"
+
+	homeBg.Visible = false
+	homeHalo.Visible = false
+
+	editorView.Visible = isEd
+	browseView.Visible = isBr
+	editorHeader.Visible = isEd
+	browseHeader.Visible = isBr
+end
+
+local function runCode(title, code)
+	setToast("Running: " .. tostring(title) .. "...", PALETTE.Hot)
+	task.spawn(function()
+		local ok, out = executeLuau(code or "")
+		if ok then
+			consoleToast.TextColor3 = PALETTE.Green
+			consoleToast.Text = "[" .. tostring(title) .. "] " .. out
+		else
+			consoleToast.TextColor3 = PALETTE.Red
+			consoleToast.Text = "[" .. tostring(title) .. " Error] " .. out
+		end
+	end)
+end
+
+local function openInEditor(item)
+	activeScript = item
+	edTitle.Text = tostring(item.Title or "Untitled1.lua") .. ".lua"
+	codeBox.Text = tostring(item.Code or "")
+	updateSyntaxHighlight()
+	updateRailState("editor")
+end
+
+local function renderCards()
+	for _, child in ipairs(cardsScroll:GetChildren()) do
+		if child:IsA("TextButton") or child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+
+	local query = string.lower((searchBox.Text or ""):match("^%s*(.-)%s*$"))
+
+	for idx, item in ipairs(scriptsList) do
+		local matchText = (query == "")
+			or string.find(string.lower(item.Title or ""), query, 1, true) ~= nil
+			or string.find(string.lower(item.Desc or ""), query, 1, true) ~= nil
+		local matchFav = (not favOnlyFilter) or (item.Favorite == true)
+
+		if matchText and matchFav then
+			local card = Instance.new("TextButton")
+			card.Name = "Card_" .. tostring(idx)
+			card.Text = ""
+			card.BackgroundColor3 = Color3.fromRGB(54, 41, 78)
+			card.BackgroundTransparency = 0.12
+			card.ClipsDescendants = true
+			card.LayoutOrder = idx
+			card.AutoButtonColor = true
+			card.Parent = cardsScroll
+			round(card, 16)
+			border(card, PALETTE.Line, 1, 0.42)
+
+			addStripes(card)
+
+			if item.HasImg and item.Image ~= "" then
+				local img = Instance.new("ImageLabel")
+				img.Size = UDim2.new(1, 0, 1, 0)
+				img.BackgroundTransparency = 1
+				img.Image = item.Image
+				img.ScaleType = Enum.ScaleType.Crop
+				img.ZIndex = 2
+				img.Parent = card
+
+				local ov = Instance.new("Frame")
+				ov.Size = UDim2.new(1, 0, 1, 0)
+				ov.BackgroundColor3 = Color3.fromRGB(14, 9, 24)
+				ov.BackgroundTransparency = 0.56
+				ov.BorderSizePixel = 0
+				ov.ZIndex = 2
+				ov.Parent = card
+			end
+
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.Size = UDim2.new(1, -46, 0, 22)
+			titleLbl.Position = UDim2.new(0, 14, 0, 12)
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.Text = tostring(item.Title or "Script")
+			titleLbl.TextColor3 = PALETTE.Text
+			titleLbl.TextSize = 17
+			titleLbl.Font = Enum.Font.GothamBold
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+			titleLbl.ZIndex = 4
+			titleLbl.Parent = card
+
+			local descLbl = Instance.new("TextLabel")
+			descLbl.Size = UDim2.new(1, -28, 0, 18)
+			descLbl.Position = UDim2.new(0, 14, 0, 37)
+			descLbl.BackgroundTransparency = 1
+			descLbl.Text = tostring(item.Desc or "Description")
+			descLbl.TextColor3 = Color3.fromRGB(200, 182, 235)
+			descLbl.TextSize = 12.5
+			descLbl.Font = Enum.Font.Gotham
+			descLbl.TextXAlignment = Enum.TextXAlignment.Left
+			descLbl.ZIndex = 4
+			descLbl.Parent = card
+
+			local starBtn = Instance.new("TextButton")
+			starBtn.Size = UDim2.new(0, 28, 0, 28)
+			starBtn.Position = UDim2.new(1, -34, 0, 10)
+			starBtn.BackgroundTransparency = 1
+			starBtn.Text = item.Favorite and "★" or "☆"
+			starBtn.TextColor3 = PALETTE.Text
+			starBtn.TextSize = 19
+			starBtn.Font = Enum.Font.GothamBold
+			starBtn.ZIndex = 5
+			starBtn.Parent = card
+
+			starBtn.MouseButton1Click:Connect(function()
+				item.Favorite = not item.Favorite
+				renderCards()
+			end)
+
+			card.MouseButton1Click:Connect(function()
+				openInEditor(item)
+			end)
+		end
+	end
+end
+
+-- ScriptBlox API Search
+local function searchScriptBloxRemote(queryText)
+	if not queryText or queryText == "" then
+		renderCards()
+		return
+	end
+	setToast("Searching ScriptBlox: " .. queryText .. "...", PALETTE.Hot)
+	task.spawn(function()
+		local encoded = HttpService:UrlEncode(queryText)
+		local url = "https://scriptblox.com/api/script/search?q=" .. encoded .. "&max=12"
+		local ok, raw = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if not ok or type(raw) ~= "string" then
+			setToast("HTTP offline · Local matches", PALETTE.Muted)
+			renderCards()
+			return
+		end
+		local decOk, decoded = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if not decOk or type(decoded) ~= "table" or type(decoded.result) ~= "table" or type(decoded.result.scripts) ~= "table" then
+			setToast("API fallback · Local matches", PALETTE.Muted)
+			renderCards()
+			return
+		end
+
+		local newItems = {}
+		for _, s in ipairs(decoded.result.scripts) do
+			if type(s) == "table" and s.title and s.script then
+				table.insert(newItems, {
+					Title = tostring(s.title),
+					Desc = tostring(s.game and s.game.name or "ScriptBlox"),
+					Image = "",
+					Favorite = false,
+					Code = tostring(s.script)
+				})
+			end
+		end
+		if #newItems > 0 then
+			scriptsList = newItems
+		end
+		renderCards()
+		setToast("Found " .. tostring(#newItems) .. " scripts for: " .. queryText, PALETTE.Green)
+	end)
+end
+
+-- =========================================================================
+-- EVENTS
+-- =========================================================================
+editorNav.MouseButton1Click:Connect(function()
+	updateRailState("editor")
+end)
+
+searchNav.MouseButton1Click:Connect(function()
+	updateRailState("browse")
+end)
+
+homeNav.MouseButton1Click:Connect(function()
+	searchBox.Text = ""
+	favOnlyFilter = false
+	renderCards()
+	updateRailState("browse")
+end)
+
+edRunPill.MouseButton1Click:Connect(function()
+	runCode(activeScript and activeScript.Title or "Untitled1", codeBox.Text)
+end)
+
+edTermBtn.MouseButton1Click:Connect(function()
+	runCode(activeScript and activeScript.Title or "Untitled1", codeBox.Text)
+end)
+
+edDocBtn.MouseButton1Click:Connect(function()
+	codeBox.Text = 'Loadstring(game:HttpGet("https://google.com"))()'
+	updateSyntaxHighlight()
+end)
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	renderCards()
+end)
+
+searchBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		searchScriptBloxRemote(searchBox.Text)
+	end
+end)
+
+bCloudBtn.MouseButton1Click:Connect(function()
+	searchScriptBloxRemote(searchBox.Text)
+end)
+
+bFilterBtn.MouseButton1Click:Connect(function()
+	favOnlyFilter = false
+	searchBox.Text = ""
+	renderCards()
+end)
+
+bStarBtn.MouseButton1Click:Connect(function()
+	favOnlyFilter = not favOnlyFilter
+	renderCards()
+end)
+
+bFolderStarBtn.MouseButton1Click:Connect(function()
+	favOnlyFilter = true
+	renderCards()
+end)
+
+bFolderBtn.MouseButton1Click:Connect(function()
+	favOnlyFilter = false
+	renderCards()
+end)
+
+bFolderDiamondBtn.MouseButton1Click:Connect(function()
+	local idx = #scriptsList + 1
+	table.insert(scriptsList, {
+		Title = "Script",
+		Desc = "Description",
+		Image = "",
+		Favorite = false,
+		Code = 'print("Custom script ' .. tostring(idx) .. '")'
+	})
+	renderCards()
+end)
+
+exitNav.MouseButton1Click:Connect(function()
+	app.Visible = false
+	reopenBtn.Visible = true
+end)
+
+reopenBtn.MouseButton1Click:Connect(function()
+	app.Visible = true
+	reopenBtn.Visible = false
+end)
+
+-- Start in Editor view (Image 1) like reference; switch with <> or ☆ on left rail
+updateRailState("editor")
+renderCards()
